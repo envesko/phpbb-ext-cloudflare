@@ -16,7 +16,7 @@ concurrency:
 jobs:
   sync:
     name: Sync
-    runs-on: blacksmith-2vcpu-ubuntu-2604
+    runs-on: ubuntu-latest
     strategy:
       max-parallel: 1
     steps:
