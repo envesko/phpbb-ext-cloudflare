@@ -12,6 +12,7 @@ env:
   EPV: 1
   EXECUTABLE_FILES: 1
   PHPBB_BRANCH: 3.3.x
+  PHPBB_CI_PORT: '18080'
 
 jobs:
   basic-tests:
@@ -60,7 +61,9 @@ jobs:
 
       - name: Setup environment for phpBB
         working-directory: phpBB3
-        run: .github/setup-phpbb.sh $DB $PHP_VERSION $NOTESTS
+        run: |
+          install -m 0755 ../extension/.github/setup-ci-webserver.sh .github/setup-webserver.sh
+          .github/setup-phpbb.sh "${DB:-}" "$PHP_VERSION" "${NOTESTS:-}"
 
       - name: Setup Node
         uses: actions/setup-node@v7
@@ -183,7 +186,9 @@ jobs:
 
       - name: Setup environment for phpBB
         working-directory: phpBB3
-        run: .github/setup-phpbb.sh $DB $PHP_VERSION $NOTESTS
+        run: |
+          install -m 0755 ../extension/.github/setup-ci-webserver.sh .github/setup-webserver.sh
+          .github/setup-phpbb.sh "${DB:-}" "$PHP_VERSION" "${NOTESTS:-}"
 
       - name: Setup Node
         uses: actions/setup-node@v7
@@ -211,6 +216,10 @@ jobs:
         run: |
           mkdir -p phpBB/ext/$EXTNAME/ci
           cp -a .github/phpunit* phpBB/ext/$EXTNAME/ci/
+          config="phpBB/ext/$EXTNAME/ci/phpunit-$DB-github.xml"
+          url="http://127.0.0.1:$PHPBB_CI_PORT/"
+          sed -i "/PHPBB_FUNCTIONAL_URL/s|http://localhost/|$url|" "$config"
+          grep -Fq "name=\"PHPBB_FUNCTIONAL_URL\" value=\"$url\"" "$config"
 
       - name: Run unit tests
         working-directory: phpBB3
@@ -287,7 +296,9 @@ jobs:
 
       - name: Setup environment for phpBB
         working-directory: phpBB3
-        run: .github/setup-phpbb.sh $DB $PHP_VERSION $NOTESTS
+        run: |
+          install -m 0755 ../extension/.github/setup-ci-webserver.sh .github/setup-webserver.sh
+          .github/setup-phpbb.sh "${DB:-}" "$PHP_VERSION" "${NOTESTS:-}"
 
       - name: Setup Node
         uses: actions/setup-node@v7
@@ -315,6 +326,10 @@ jobs:
         run: |
           mkdir -p phpBB/ext/$EXTNAME/ci
           cp -a .github/phpunit* phpBB/ext/$EXTNAME/ci/
+          config="phpBB/ext/$EXTNAME/ci/phpunit-$DB-github.xml"
+          url="http://127.0.0.1:$PHPBB_CI_PORT/"
+          sed -i "/PHPBB_FUNCTIONAL_URL/s|http://localhost/|$url|" "$config"
+          grep -Fq "name=\"PHPBB_FUNCTIONAL_URL\" value=\"$url\"" "$config"
 
       - name: Run unit tests
         working-directory: phpBB3
