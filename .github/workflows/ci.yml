@@ -42,7 +42,7 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php-version }}
-          extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, mysqli, intl, gd, exif, iconv, pgsql
+          extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, mysqli, intl, gd, exif, iconv, pgsql, bz2
           tools: composer:v2
           coverage: none
 
@@ -85,7 +85,9 @@ jobs:
       - name: Setup EPV
         if: ${{ env.EPV == 1 }}
         working-directory: phpBB3/phpBB
-        run: composer require -n --prefer-dist --no-progress phpbb/epv:dev-master
+        run: |
+          mkdir -p "$RUNNER_TEMP/phpbb-epv"
+          composer --working-dir="$RUNNER_TEMP/phpbb-epv" require -n --prefer-dist --no-progress phpbb/epv:dev-master
 
       - name: Run code sniffer
         if: ${{ env.SNIFF == 1 }}
@@ -105,7 +107,8 @@ jobs:
       - name: Run EPV
         if: ${{ env.EPV == 1 }}
         working-directory: phpBB3
-        run: phpBB/vendor/bin/EPV.php run --dir="phpBB/ext/$EXTNAME"
+        run: |
+          "$RUNNER_TEMP/phpbb-epv/vendor/bin/EPV.php" run --dir="phpBB/ext/$EXTNAME"
 
   mysql-tests:
     if: ${{ !contains(github.event.head_commit.message, 'skip ci') }}
@@ -167,7 +170,7 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php-version }}
-          extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, mysqli, intl, gd, exif, iconv, pgsql
+          extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, mysqli, intl, gd, exif, iconv, pgsql, bz2
           tools: composer:v2
           coverage: none
 
@@ -277,7 +280,7 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php-version }}
-          extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, mysqli, intl, gd, exif, iconv, pgsql
+          extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, mysqli, intl, gd, exif, iconv, pgsql, bz2
           tools: composer:v2
           coverage: none
 
