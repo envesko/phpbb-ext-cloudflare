@@ -10,7 +10,7 @@ jobs:
   dependencies:
     if: ${{ github.actor == 'dependabot[bot]' || github.event.pull_request.user.login == 'dependabot[bot]' }}
     name: Dependencies
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2604
     steps:
       - name: Fetch Dependabot metadata
         id: metadata
