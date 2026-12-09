@@ -12,12 +12,13 @@ env:
   EPV: 1
   EXECUTABLE_FILES: 1
   PHPBB_BRANCH: 3.3.x
+  PHPBB_CI_PORT: '18080'
 
 jobs:
   basic-tests:
     if: ${{ !contains(github.event.head_commit.message, 'skip ci') }}
     name: php ${{ matrix.php-version }}, none none
-    runs-on: ubuntu-22.04
+    runs-on: blacksmith-2vcpu-ubuntu-2204
     env:
       PHP_VERSION: ${{ matrix.php-version }}
     strategy:
@@ -41,7 +42,7 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php-version }}
-          extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, mysqli, intl, gd, exif, iconv, pgsql
+          extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, mysqli, intl, gd, exif, iconv, pgsql, bz2
           tools: composer:v2
           coverage: none
 
@@ -60,7 +61,9 @@ jobs:
 
       - name: Setup environment for phpBB
         working-directory: phpBB3
-        run: .github/setup-phpbb.sh $DB $PHP_VERSION $NOTESTS
+        run: |
+          install -m 0755 ../extension/.github/setup-ci-webserver.sh .github/setup-webserver.sh
+          .github/setup-phpbb.sh "${DB:-}" "$PHP_VERSION" "${NOTESTS:-}"
 
       - name: Setup Node
         uses: actions/setup-node@v7
@@ -82,7 +85,9 @@ jobs:
       - name: Setup EPV
         if: ${{ env.EPV == 1 }}
         working-directory: phpBB3/phpBB
-        run: composer require -n --prefer-dist --no-progress phpbb/epv:dev-master
+        run: |
+          mkdir -p "$RUNNER_TEMP/phpbb-epv"
+          composer --working-dir="$RUNNER_TEMP/phpbb-epv" require -n --prefer-dist --no-progress phpbb/epv:dev-master
 
       - name: Run code sniffer
         if: ${{ env.SNIFF == 1 }}
@@ -102,12 +107,13 @@ jobs:
       - name: Run EPV
         if: ${{ env.EPV == 1 }}
         working-directory: phpBB3
-        run: phpBB/vendor/bin/EPV.php run --dir="phpBB/ext/$EXTNAME"
+        run: |
+          "$RUNNER_TEMP/phpbb-epv/vendor/bin/EPV.php" run --dir="phpBB/ext/$EXTNAME"
 
   mysql-tests:
     if: ${{ !contains(github.event.head_commit.message, 'skip ci') }}
     name: php ${{ matrix.php-version }}, ${{ matrix.db-type }} ${{ matrix.db-version }}
-    runs-on: ubuntu-22.04
+    runs-on: blacksmith-2vcpu-ubuntu-2204
     services:
       mysql:
         image: ${{ (matrix.db-type == 'mysql' || matrix.db-type == 'mariadb') && matrix.db-type || 'mariadb' }}:${{ (matrix.db-type == 'mysql' || matrix.db-type == 'mariadb' && matrix.db-version != 'none') && matrix.db-version || 'latest' }}
@@ -164,7 +170,7 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php-version }}
-          extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, mysqli, intl, gd, exif, iconv, pgsql
+          extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, mysqli, intl, gd, exif, iconv, pgsql, bz2
           tools: composer:v2
           coverage: none
 
@@ -183,7 +189,9 @@ jobs:
 
       - name: Setup environment for phpBB
         working-directory: phpBB3
-        run: .github/setup-phpbb.sh $DB $PHP_VERSION $NOTESTS
+        run: |
+          install -m 0755 ../extension/.github/setup-ci-webserver.sh .github/setup-webserver.sh
+          .github/setup-phpbb.sh "${DB:-}" "$PHP_VERSION" "${NOTESTS:-}"
 
       - name: Setup Node
         uses: actions/setup-node@v7
@@ -211,6 +219,10 @@ jobs:
         run: |
           mkdir -p phpBB/ext/$EXTNAME/ci
           cp -a .github/phpunit* phpBB/ext/$EXTNAME/ci/
+          config="phpBB/ext/$EXTNAME/ci/phpunit-$DB-github.xml"
+          url="http://127.0.0.1:$PHPBB_CI_PORT/"
+          sed -i "/PHPBB_FUNCTIONAL_URL/s|http://localhost/|$url|" "$config"
+          grep -Fq "name=\"PHPBB_FUNCTIONAL_URL\" value=\"$url\"" "$config"
 
       - name: Run unit tests
         working-directory: phpBB3
@@ -219,7 +231,7 @@ jobs:
   postgresql-tests:
     if: ${{ !contains(github.event.head_commit.message, 'skip ci') }}
     name: php ${{ matrix.php-version }}, ${{ matrix.db-type }} ${{ matrix.db-version }}
-    runs-on: ubuntu-22.04
+    runs-on: blacksmith-2vcpu-ubuntu-2204
     services:
       postgres:
         image: ${{ (matrix.db-type == 'postgres') && matrix.db-type || 'postgres' }}:${{ (matrix.db-type == 'postgres' && matrix.db-version != 'none') && matrix.db-version || 'alpine' }}
@@ -268,7 +280,7 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php-version }}
-          extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, mysqli, intl, gd, exif, iconv, pgsql
+          extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, mysqli, intl, gd, exif, iconv, pgsql, bz2
           tools: composer:v2
           coverage: none
 
@@ -287,7 +299,9 @@ jobs:
 
       - name: Setup environment for phpBB
         working-directory: phpBB3
-        run: .github/setup-phpbb.sh $DB $PHP_VERSION $NOTESTS
+        run: |
+          install -m 0755 ../extension/.github/setup-ci-webserver.sh .github/setup-webserver.sh
+          .github/setup-phpbb.sh "${DB:-}" "$PHP_VERSION" "${NOTESTS:-}"
 
       - name: Setup Node
         uses: actions/setup-node@v7
@@ -315,6 +329,10 @@ jobs:
         run: |
           mkdir -p phpBB/ext/$EXTNAME/ci
           cp -a .github/phpunit* phpBB/ext/$EXTNAME/ci/
+          config="phpBB/ext/$EXTNAME/ci/phpunit-$DB-github.xml"
+          url="http://127.0.0.1:$PHPBB_CI_PORT/"
+          sed -i "/PHPBB_FUNCTIONAL_URL/s|http://localhost/|$url|" "$config"
+          grep -Fq "name=\"PHPBB_FUNCTIONAL_URL\" value=\"$url\"" "$config"
 
       - name: Run unit tests
         working-directory: phpBB3
@@ -322,7 +340,7 @@ jobs:
 
   lint:
     if: ${{ !contains(github.event.head_commit.message, 'skip lint') }}
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2604
     steps:
       - name: Checkout extension
         uses: actions/checkout@v7
