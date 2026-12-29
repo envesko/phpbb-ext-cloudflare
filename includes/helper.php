@@ -25,6 +25,7 @@ class helper
 	use http_trait;
 
 	private string $link_error = '';
+	private oauth_confirmation $oauth_confirmation;
 
 	/** @var config */
 	protected config $config;
@@ -66,10 +67,11 @@ class helper
 	 * @param routing_helper		$routing_helper
 	 * @param captcha_factory		$captcha_factory
 	 * @param cloudflare_client		$cloudflare_client
+	 * @param oauth_confirmation	$oauth_confirmation
 	 *
 	 * @return void
 	 */
-	public function __construct(config $config, request $request, language $language, template $template, routing_helper $routing_helper, captcha_factory $captcha_factory, cloudflare_client $cloudflare_client)
+	public function __construct(config $config, request $request, language $language, template $template, routing_helper $routing_helper, captcha_factory $captcha_factory, cloudflare_client $cloudflare_client, oauth_confirmation $oauth_confirmation)
 	{
 		$this->config = $config;
 		$this->request = $request;
@@ -78,6 +80,7 @@ class helper
 		$this->routing_helper = $routing_helper;
 		$this->captcha_factory = $captcha_factory;
 		$this->cloudflare_client = $cloudflare_client;
+		$this->oauth_confirmation = $oauth_confirmation;
 	}
 
 	/**
@@ -266,14 +269,17 @@ class helper
 		}
 
 		$external = $this->request->variable('login', '') === 'external';
-		// phpBB redirects the provider callback to login_box() before redeeming
-		// the code. Only the OAuth provider's credential-free GET belongs here.
-		if ($external && $this->config['auth_method'] === 'oauth'
-			&& $this->request->server('REQUEST_METHOD') === 'GET'
-			&& $this->request->variable('oauth_service', '', false, request_interface::GET) !== ''
-			&& $captcha->has_callback_parameters()
-			&& !$this->request->is_set('username') && !$this->request->is_set('password'))
+		// The callback must consume a verified start before phpBB contacts the provider.
+		if ($external && $this->config['auth_method'] === 'oauth' && $captcha->has_callback_parameters())
 		{
+			$provider = $this->request->variable('oauth_service', '', false, request_interface::GET);
+			if ($this->request->server('REQUEST_METHOD') !== 'GET'
+				|| $this->request->is_set('username') || $this->request->is_set('password')
+				|| !$this->oauth_confirmation->consume($provider))
+			{
+				return $this->language->lang('FORM_INVALID');
+			}
+
 			return '';
 		}
 
@@ -287,7 +293,7 @@ class helper
 	}
 
 	// Challenge before the redirect to the provider, on the clean start URL.
-	public function challenge_oauth_start(): bool
+	public function challenge_oauth_start(string $provider): bool
 	{
 		if ($this->config['auth_method'] !== 'oauth' || !($captcha = $this->login_captcha()))
 		{
@@ -297,7 +303,11 @@ class helper
 		$error = $this->request->is_set_post('login') ? $captcha->validate() : '';
 		if ($error === false)
 		{
-			return false;
+			if ($this->oauth_confirmation->record($provider))
+			{
+				return false;
+			}
+			$error = $this->language->lang('FORM_INVALID');
 		}
 
 		$this->template->assign_vars([

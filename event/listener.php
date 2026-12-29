@@ -93,7 +93,8 @@ class listener implements EventSubscriberInterface
 	public function oauth_controller($event): void
 	{
 		$route = $event->getRequest()->attributes->get('_route');
-		if ($route === 'phpbb_ucp_oauth_login_controller' && $this->helper->challenge_oauth_start())
+		if ($route === 'phpbb_ucp_oauth_login_controller'
+			&& $this->helper->challenge_oauth_start($event->getRequest()->attributes->get('oauth_service', '')))
 		{
 			$event->setController(fn() => $this->controller->render('@alfredoramos_cloudflare/turnstile_external.html'));
 		}
