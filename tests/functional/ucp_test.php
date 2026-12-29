@@ -55,6 +55,25 @@ class ucp_test extends \phpbb_functional_test_case
 		$this->assertSame(1, $crawler->filter('form#login .cf-turnstile')->count());
 	}
 
+	public function test_oauth_challenge_precedes_the_callback()
+	{
+		$this->update_config(['auth_method' => 'oauth']);
+		try
+		{
+			$start = self::request('GET', 'app.php/user/oauth/login/stagefixture');
+			$this->assertSame(1, $start->filter('form#login .cf-turnstile')->count());
+
+			// A fictional service reaches phpBB's provider check without any network calls.
+			$callback = self::request('GET', 'ucp.php?mode=login&login=external&oauth_service=stagefixture&code=synthetic');
+			$this->assertStringContainsString($this->lang('LOGIN_ERROR_OAUTH_SERVICE_DOES_NOT_EXIST'), $callback->text());
+			$this->assertSame(0, $callback->filter('.cf-turnstile, script[src*="challenges.cloudflare.com"]')->count());
+		}
+		finally
+		{
+			$this->update_config(['auth_method' => 'db']);
+		}
+	}
+
 	public function test_register_captcha()
 	{
 		$crawler = self::request('GET', 'ucp.php?mode=register');

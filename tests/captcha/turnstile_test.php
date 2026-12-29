@@ -206,6 +206,37 @@ class turnstile_test extends \phpbb_test_case
 		$this->assertCount(3, $this->requests);
 	}
 
+	public function test_rejected_secrets_are_service_errors_without_retries()
+	{
+		$this->input = ['cf-turnstile-response' => 'submitted'];
+		foreach (['invalid-input-secret', 'missing-input-secret'] as $code)
+		{
+			$body = json_encode(['success' => false, 'error-codes' => [$code]]);
+			$plugin = $this->plugin([new Response(200, [], $body)]);
+			$this->assertSame('TURNSTILE_REQUEST_ERROR', $plugin->validate());
+			$this->assertFalse($plugin->is_solved());
+		}
+		$this->assertCount(2, $this->requests);
+	}
+
+	public function test_missing_local_secret_fails_before_verification()
+	{
+		$plugin = $this->plugin([], '');
+		$this->assertSame('TURNSTILE_REQUEST_ERROR', $plugin->validate());
+		$this->assertFalse($plugin->is_solved());
+		$this->assertCount(0, $this->requests);
+	}
+
+	public function test_callback_query_never_renders_turnstile()
+	{
+		$this->request->method('is_set')->willReturnCallback(
+			static fn($name, $source) => $source === request::GET && $name === 'code'
+		);
+		$plugin = $this->plugin([]);
+		$plugin->init(CONFIRM_LOGIN);
+		$this->assertFalse($plugin->get_template());
+	}
+
 	public function test_rejected_token_is_not_retried()
 	{
 		$this->input = ['cf-turnstile-response' => 'rejected'];
@@ -225,7 +256,7 @@ class turnstile_test extends \phpbb_test_case
 		$this->assertSame($plugin->code, $plugin->get_hidden_fields()['confirm_code']);
 	}
 
-	private function plugin(array $responses): turnstile_fixture
+	private function plugin(array $responses, string $secret = 'test-secret'): turnstile_fixture
 	{
 		$language = $this->createMock(language::class);
 		$language->method('lang')->willReturnCallback(static fn(string $key) => $key);
@@ -233,7 +264,7 @@ class turnstile_test extends \phpbb_test_case
 		$plugin = new turnstile_fixture(
 			new config([
 				'turnstile_key' => 'test-site-key',
-				'turnstile_secret' => 'test-secret',
+				'turnstile_secret' => $secret,
 				'turnstile_theme' => 'auto',
 				'turnstile_size' => 'normal',
 				'turnstile_appearance' => 'always',

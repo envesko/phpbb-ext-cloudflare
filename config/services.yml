@@ -3,6 +3,7 @@ services:
         class: alfredoramos\cloudflare\event\listener
         arguments:
             - '@alfredoramos.cloudflare.helper'
+            - '@controller.helper'
         tags:
             - { name: event.listener }
 

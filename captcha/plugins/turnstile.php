@@ -327,12 +327,18 @@ class turnstile extends captcha_abstract
 		}
 	}
 
+	public function has_callback_parameters(): bool
+	{
+		return $this->request->is_set('code', request_interface::GET)
+			|| $this->request->is_set('oauth_token', request_interface::GET);
+	}
+
 	/**
 	 * {@inheritDoc}
 	 */
 	public function get_template()
 	{
-		if ($this->type === CONFIRM_POST && $this->is_solved())
+		if ($this->has_callback_parameters() || ($this->type === CONFIRM_POST && $this->is_solved()))
 		{
 			return false;
 		}
@@ -419,7 +425,13 @@ class turnstile extends captcha_abstract
 
 		$result = $this->request->variable('cf-turnstile-response', '', true, request_interface::POST);
 
-		if (empty($result) || strlen($result) > 2048 || !$this->is_available())
+		if (!$this->is_available())
+		{
+			error_log('[phpBB Cloudflare] Turnstile configuration is incomplete.');
+			return $this->language->lang('TURNSTILE_REQUEST_ERROR');
+		}
+
+		if (empty($result) || strlen($result) > 2048)
 		{
 			return $this->language->lang('TURNSTILE_INCORRECT');
 		}
@@ -471,8 +483,16 @@ class turnstile extends captcha_abstract
 					return false;
 				}
 
+				$errors = $data['error-codes'] ?? [];
+				if (is_array($errors) && (in_array('invalid-input-secret', $errors, true)
+					|| in_array('missing-input-secret', $errors, true)))
+				{
+					error_log('[phpBB Cloudflare] Siteverify rejected the configured Turnstile secret.');
+					return $this->language->lang('TURNSTILE_REQUEST_ERROR');
+				}
+
 				// Retry only a transient provider failure, never an invalid or spent token.
-				if (($data['error-codes'] ?? []) !== ['internal-error'])
+				if ($errors !== ['internal-error'])
 				{
 					return $this->language->lang('TURNSTILE_INCORRECT');
 				}

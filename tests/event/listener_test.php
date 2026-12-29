@@ -31,7 +31,7 @@ class listener_test extends \phpbb_test_case
 	{
 		$this->assertInstanceOf(
 			EventSubscriberInterface::class,
-			new listener($this->helper)
+			new listener($this->helper, $this->createMock(\phpbb\controller\helper::class))
 		);
 	}
 

@@ -9,6 +9,7 @@
 
 namespace alfredoramos\cloudflare\event;
 
+use phpbb\controller\helper as controller_helper;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use alfredoramos\cloudflare\includes\helper;
 
@@ -16,17 +17,20 @@ class listener implements EventSubscriberInterface
 {
 	/** @var helper */
 	protected $helper;
+	private controller_helper $controller;
 
 	/**
 	 * Listener constructor.
 	 *
 	 * @param helper $helper
+	 * @param controller_helper $controller
 	 *
 	 * @return void
 	 */
-	public function __construct(helper $helper)
+	public function __construct(helper $helper, controller_helper $controller)
 	{
 		$this->helper = $helper;
+		$this->controller = $controller;
 	}
 
 	/**
@@ -41,7 +45,7 @@ class listener implements EventSubscriberInterface
 			'core.adm_page_header_after' => 'acp_global_template_variables',
 			'core.login_box_before' => 'login_captcha',
 			'core.page_footer' => 'login_forms',
-			'kernel.controller' => 'account_link'
+			'kernel.controller' => 'oauth_controller'
 		];
 	}
 
@@ -86,9 +90,14 @@ class listener implements EventSubscriberInterface
 		}
 	}
 
-	public function account_link($event): void
+	public function oauth_controller($event): void
 	{
-		if ($event->getRequest()->attributes->get('_route') === 'phpbb_ucp_oauth_link_account_controller')
+		$route = $event->getRequest()->attributes->get('_route');
+		if ($route === 'phpbb_ucp_oauth_login_controller' && $this->helper->challenge_oauth_start())
+		{
+			$event->setController(fn() => $this->controller->render('@alfredoramos_cloudflare/turnstile_external.html'));
+		}
+		else if ($route === 'phpbb_ucp_oauth_link_account_controller')
 		{
 			$this->helper->account_link();
 		}

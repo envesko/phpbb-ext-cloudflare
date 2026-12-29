@@ -4,8 +4,12 @@
 		<div class="inner">
 			<h2>{{ lang('LOGIN') }}</h2>
 			{% if LOGIN_ERROR %}<div class="error">{{ LOGIN_ERROR }}</div>{% endif %}
-			{% include CAPTCHA_TEMPLATE %}
-			<button class="button1" type="submit" name="login" value="external">{{ lang('LOGIN') }}</button>
+			{% if CAPTCHA_TEMPLATE %}
+				{% include CAPTCHA_TEMPLATE %}
+				<button class="button1" type="submit" name="login" value="external">{{ lang('LOGIN') }}</button>
+			{% else %}
+				<a href="{{ U_LOGIN_LOGOUT }}">{{ lang('LOGIN') }}</a>
+			{% endif %}
 		</div>
 	</div>
 </form>

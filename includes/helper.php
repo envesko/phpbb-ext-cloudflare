@@ -25,7 +25,6 @@ class helper
 	use http_trait;
 
 	private string $link_error = '';
-	private bool $external_challenge = false;
 
 	/** @var config */
 	protected config $config;
@@ -266,19 +265,46 @@ class helper
 			return '';
 		}
 
-		$this->template->assign_var('CAPTCHA_TEMPLATE', $captcha->get_template());
-
-		// Match both submission paths in phpBB's login_box().
 		$external = $this->request->variable('login', '') === 'external';
+		// phpBB redirects the provider callback to login_box() before redeeming
+		// the code. Only the OAuth provider's credential-free GET belongs here.
+		if ($external && $this->config['auth_method'] === 'oauth'
+			&& $this->request->server('REQUEST_METHOD') === 'GET'
+			&& $this->request->variable('oauth_service', '', false, request_interface::GET) !== ''
+			&& $captcha->has_callback_parameters()
+			&& !$this->request->is_set('username') && !$this->request->is_set('password'))
+		{
+			return '';
+		}
+
+		$this->template->assign_var('CAPTCHA_TEMPLATE', $captcha->get_template());
 		if (!$this->request->is_set_post('login') && !$external)
 		{
 			return '';
 		}
 
-		$error = $captcha->validate();
-		// Post back to the same URL to preserve phpBB's OAuth callback query.
-		$this->external_challenge = $error && $external && $this->config['auth_method'] === 'oauth';
-		return $error ?: '';
+		return $captcha->validate() ?: '';
+	}
+
+	// Challenge before the redirect to the provider, on the clean start URL.
+	public function challenge_oauth_start(): bool
+	{
+		if ($this->config['auth_method'] !== 'oauth' || !($captcha = $this->login_captcha()))
+		{
+			return false;
+		}
+
+		$error = $this->request->is_set_post('login') ? $captcha->validate() : '';
+		if ($error === false)
+		{
+			return false;
+		}
+
+		$this->template->assign_vars([
+			'CAPTCHA_TEMPLATE' => $captcha->get_template(),
+			'LOGIN_ERROR' => $error,
+		]);
+		return true;
 	}
 
 	public function account_link(): void
@@ -293,16 +319,6 @@ class helper
 
 	public function login_forms(): void
 	{
-		if ($this->external_challenge)
-		{
-			$this->template->set_filenames(['body' => '@alfredoramos_cloudflare/turnstile_external.html']);
-			if (!$this->request->is_set_post('login'))
-			{
-				$this->template->assign_var('LOGIN_ERROR', '');
-			}
-			return;
-		}
-
 		if ($this->link_error)
 		{
 			$this->template->assign_var('LOGIN_ERROR', $this->link_error);
@@ -316,7 +332,7 @@ class helper
 		}
 
 		$captcha = $this->login_captcha();
-		if ($captcha)
+		if ($captcha && !$captcha->has_callback_parameters())
 		{
 			// Both prosilver inline forms include the redirect fields inside the form.
 			$this->template->set_filenames(['turnstile_login' => $captcha->get_template()]);
