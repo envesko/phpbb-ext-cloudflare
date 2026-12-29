@@ -3,6 +3,7 @@ services:
         class: alfredoramos\cloudflare\event\listener
         arguments:
             - '@alfredoramos.cloudflare.helper'
+            - '@controller.helper'
         tags:
             - { name: event.listener }
 
@@ -16,6 +17,13 @@ services:
             - '@routing.helper'
             - '@captcha.factory'
             - '@alfredoramos.cloudflare.client'
+            - '@alfredoramos.cloudflare.oauth_confirmation'
+
+    alfredoramos.cloudflare.oauth_confirmation:
+        class: alfredoramos\cloudflare\includes\oauth_confirmation
+        arguments:
+            - '@dbal.conn'
+            - '@user'
 
     alfredoramos.cloudflare.client:
         class: alfredoramos\cloudflare\includes\cloudflare

@@ -72,6 +72,12 @@ Now, **copy the site key and secret key** shown.
 - Optionally choose a theme and size of the generated widget
 - Click on `Submit` to save the configuration changes
 
+Select Turnstile as the active plugin and enable spambot countermeasures for registration.
+Enable **Force spambot countermeasures in logins** to challenge the first login attempt, including the homepage and restricted forum forms.
+With phpBB OAuth, the challenge runs before leaving for the provider. The callback must return to the same phpBB session and provider within ten minutes. Each successful challenge permits one callback. Turnstile stays off callback URLs containing an authorization code or OAuth token.
+The extra login check skips ACP reauthentication. phpBB still applies its own failed-login limits.
+Keep an authenticated ACP session open while testing a second guest session. A missing key or unavailable verifier blocks protected submissions.
+
 ### Uninstallation
 
 - Go to your `Administration Control Panel` > `Customize` > `Manage extensions`
