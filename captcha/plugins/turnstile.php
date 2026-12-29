@@ -13,6 +13,7 @@ use phpbb\captcha\plugins\captcha_abstract;
 use phpbb\config\config;
 use phpbb\user;
 use phpbb\request\request;
+use phpbb\request\request_interface;
 use phpbb\template\template;
 use phpbb\language\language;
 use phpbb\log\log_interface;
@@ -97,8 +98,31 @@ class turnstile extends captcha_abstract
 	 */
 	public function init($type)
 	{
-		parent::init($type);
+		// The DB provider can initialise the shared service again at its threshold.
+		// Login uses only the request-local Turnstile result, never a stored code.
+		if ($type === CONFIRM_LOGIN && $this->type === CONFIRM_LOGIN)
+		{
+			return;
+		}
+
+		$this->solved = 0;
+		$this->type = $type;
+		if ($type !== CONFIRM_LOGIN)
+		{
+			parent::init($type);
+		}
 		$this->language->add_lang(['captcha/turnstile'], 'alfredoramos/cloudflare');
+	}
+
+	public function reset()
+	{
+		if ($this->type === CONFIRM_LOGIN)
+		{
+			$this->solved = 0;
+			return;
+		}
+
+		parent::reset();
 	}
 
 	/**
@@ -176,13 +200,13 @@ class turnstile extends captcha_abstract
 			'turnstile_key' => [
 				'filter' => FILTER_VALIDATE_REGEXP,
 				'options' => [
-					'regexp' => '#\A[0-9]x[a-zA-Z0-9_-]{22}\z#'
+					'regexp' => '#\A[a-zA-Z0-9_-]{20,100}\z#'
 				]
 			],
 			'turnstile_secret' => [
 				'filter' => FILTER_VALIDATE_REGEXP,
 				'options' => [
-					'regexp' => '#\A[0-9]x[a-zA-Z0-9_-]{33}\z#'
+					'regexp' => '#\A[a-zA-Z0-9_-]{20,100}\z#'
 				]
 			],
 			'turnstile_theme' => [
@@ -308,7 +332,7 @@ class turnstile extends captcha_abstract
 	 */
 	public function get_template()
 	{
-		if ($this->is_solved())
+		if ($this->type === CONFIRM_POST && $this->is_solved())
 		{
 			return false;
 		}
@@ -321,6 +345,7 @@ class turnstile extends captcha_abstract
 			'TURNSTILE_KEY'			=> $this->config->offsetGet('turnstile_key'),
 			'TURNSTILE_THEME'		=> $this->config->offsetGet('turnstile_theme'),
 			'TURNSTILE_SIZE'		=> $this->config->offsetGet('turnstile_size'),
+			'TURNSTILE_APPEARANCE'	=> $this->config->offsetGet('turnstile_appearance'),
 			'U_TURNSTILE_SCRIPT'	=> self::SCRIPT_URL,
 			'S_TURNSTILE_AVAILABLE'	=> $this->is_available(),
 			'S_CONFIRM_CODE'		=> true,
@@ -328,6 +353,26 @@ class turnstile extends captcha_abstract
 		]);
 
 		return '@alfredoramos_cloudflare/captcha_turnstile.html';
+	}
+
+	/**
+	 * {@inheritDoc}
+	 */
+	public function get_hidden_fields()
+	{
+		if ($this->type === CONFIRM_LOGIN)
+		{
+			return [];
+		}
+
+		$fields = parent::get_hidden_fields();
+
+		if ($this->type === CONFIRM_REG)
+		{
+			unset($fields['confirm_code']);
+		}
+
+		return $fields;
 	}
 
 	/**
@@ -357,14 +402,24 @@ class turnstile extends captcha_abstract
 	 */
 	public function validate()
 	{
-		if (!parent::validate())
+		if ($this->solved)
 		{
 			return false;
 		}
 
-		$result = $this->request->variable('cf-turnstile-response', '', true);
+		if ($this->type === CONFIRM_POST && !parent::validate())
+		{
+			return false;
+		}
 
-		if (empty($result))
+		if ($this->type === CONFIRM_REG)
+		{
+			$this->new_attempt();
+		}
+
+		$result = $this->request->variable('cf-turnstile-response', '', true, request_interface::POST);
+
+		if (empty($result) || strlen($result) > 2048 || !$this->is_available())
 		{
 			return $this->language->lang('TURNSTILE_INCORRECT');
 		}
@@ -377,37 +432,65 @@ class turnstile extends captcha_abstract
 		{
 			try
 			{
-				$client = $this->get_client();
-
-				$response = $client->request('POST', self::VERIFY_ENDPOINT, [
-					'form_params' => [
-						'secret' => $this->config->offsetGet('turnstile_secret'),
-						'response' => $result,
-						'remoteip' => $this->user->ip,
-						'idempotency_key' => $idempotency_key
-					]
+				$client = $this->get_client([
+					'connect_timeout' => 5,
+					'timeout' => 10
 				]);
 
-				$data = json_decode($response->getBody()->getContents(), null, 512, JSON_THROW_ON_ERROR);
+				$form_params = [
+					'secret' => $this->config->offsetGet('turnstile_secret'),
+					'response' => $result,
+					'idempotency_key' => $idempotency_key
+				];
 
-				if ($data->success === true)
+				if (filter_var($this->user->ip, FILTER_VALIDATE_IP) !== false)
 				{
+					$form_params['remoteip'] = $this->user->ip;
+				}
+
+				$response = $client->request('POST', self::VERIFY_ENDPOINT, [
+					'form_params' => $form_params
+				]);
+
+				$data = json_decode($response->getBody()->getContents(), true, 512, JSON_THROW_ON_ERROR);
+
+				if (!is_array($data) || !isset($data['success']) || !is_bool($data['success']))
+				{
+					error_log('[phpBB Cloudflare] Turnstile returned an invalid verification response.');
+					return $this->language->lang('TURNSTILE_REQUEST_ERROR');
+				}
+
+				if ($data['success'] === true)
+				{
+					// phpBB carries a solved guest preview into the final submission.
+					if ($this->type === CONFIRM_POST)
+					{
+						$this->confirm_code = $this->code;
+					}
 					$this->solved = true;
 					return false;
 				}
+
+				return $this->language->lang('TURNSTILE_INCORRECT');
 			}
-			catch (GuzzleException | JsonException $ex)
+			catch (\JsonException $ex)
 			{
-				if (!$attempt === ($max_attempts - 1))
+				error_log(sprintf('[phpBB Cloudflare] Turnstile returned invalid JSON: %s', $ex->getMessage()));
+				return $this->language->lang('TURNSTILE_REQUEST_ERROR');
+			}
+			catch (GuzzleException $ex)
+			{
+				if ($attempt === ($max_attempts - 1))
 				{
-					return $this->language->lang('CLOUDFLARE_REQUEST_EXCEPTION', $ex->getMessage());
+					error_log('[phpBB Cloudflare] Turnstile verification request failed.');
+					return $this->language->lang('TURNSTILE_REQUEST_ERROR');
 				}
 
 				$this->helper->backoff_delay($attempt);
-			};
+			}
 		}
 
-		return $this->language->lang('TURNSTILE_INCORRECT');
+		return $this->language->lang('TURNSTILE_REQUEST_ERROR');
 	}
 
 	/**

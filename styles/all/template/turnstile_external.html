@@ -1,0 +1,12 @@
+{% include 'overall_header.html' %}
+<form method="post" id="login">
+	<div class="panel">
+		<div class="inner">
+			<h2>{{ lang('LOGIN') }}</h2>
+			{% if LOGIN_ERROR %}<div class="error">{{ LOGIN_ERROR }}</div>{% endif %}
+			{% include CAPTCHA_TEMPLATE %}
+			<button class="button1" type="submit" name="login" value="external">{{ lang('LOGIN') }}</button>
+		</div>
+	</div>
+</form>
+{% include 'overall_footer.html' %}

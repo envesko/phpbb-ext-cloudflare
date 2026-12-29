@@ -19,7 +19,9 @@ class acp_test extends \phpbb_functional_test_case
 	protected function init(): void
 	{
 		$this->add_lang_ext('alfredoramos/cloudflare', ['captcha/turnstile', 'acp/settings']);
+		$this->update_config(['turnstile_force_login' => '0']);
 		$this->login();
+		$this->update_config(['turnstile_force_login' => '1']);
 		$this->admin_login();
 	}
 

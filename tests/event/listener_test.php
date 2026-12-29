@@ -41,7 +41,9 @@ class listener_test extends \phpbb_test_case
 			[
 				'core.session_ip_after',
 				'core.adm_page_header_after',
-				'core.login_box_before'
+				'core.login_box_before',
+				'core.page_footer',
+				'kernel.controller'
 			],
 			array_keys(listener::getSubscribedEvents())
 		);

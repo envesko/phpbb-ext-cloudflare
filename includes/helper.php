@@ -11,17 +11,21 @@ namespace alfredoramos\cloudflare\includes;
 
 use phpbb\config\config;
 use phpbb\request\request;
+use phpbb\request\request_interface;
 use phpbb\language\language;
 use phpbb\template\template;
 use phpbb\routing\helper as routing_helper;
 use phpbb\captcha\factory as captcha_factory;
 use alfredoramos\cloudflare\includes\cloudflare as cloudflare_client;
 use GuzzleHttp\Exception\ConnectException;
-use Symfony\Component\DependencyInjection\Exception\ServiceNotFoundException;
+use alfredoramos\cloudflare\captcha\plugins\turnstile;
 
 class helper
 {
 	use http_trait;
+
+	private string $link_error = '';
+	private bool $external_challenge = false;
 
 	/** @var config */
 	protected config $config;
@@ -241,33 +245,82 @@ class helper
 		}
 	}
 
-	/**
-	 * Setup captcha for login page.
-	 *
-	 * @return void
-	 */
-	public function setup_login_captcha(): void
+	private function login_captcha(): ?turnstile
 	{
-		if ((int) $this->config->offsetGet('turnstile_force_login') !== 1)
+		$service = 'alfredoramos.cloudflare.captcha.turnstile';
+		if ((int) $this->config['turnstile_force_login'] !== 1 || $this->config['captcha_plugin'] !== $service)
 		{
-			return;
+			return null;
 		}
 
-		try
-		{
-			$captcha = $this->captcha_factory->get_instance('alfredoramos.cloudflare.captcha.turnstile');
+		$captcha = $this->captcha_factory->get_instance($service);
+		$captcha->init(CONFIRM_LOGIN);
+		return $captcha;
+	}
 
-			if (empty($captcha) || !$captcha->is_available())
+	public function setup_login_captcha(): string
+	{
+		$captcha = $this->login_captcha();
+		if (!$captcha)
+		{
+			return '';
+		}
+
+		$this->template->assign_var('CAPTCHA_TEMPLATE', $captcha->get_template());
+
+		// Match both submission paths in phpBB's login_box().
+		$external = $this->request->variable('login', '') === 'external';
+		if (!$this->request->is_set_post('login') && !$external)
+		{
+			return '';
+		}
+
+		$error = $captcha->validate();
+		// Post back to the same URL to preserve phpBB's OAuth callback query.
+		$this->external_challenge = $error && $external && $this->config['auth_method'] === 'oauth';
+		return $error ?: '';
+	}
+
+	public function account_link(): void
+	{
+		// The link controller calls the provider directly, outside login_box().
+		$this->link_error = $this->setup_login_captcha();
+		if ($this->link_error)
+		{
+			$this->request->overwrite('login', null, request_interface::POST);
+		}
+	}
+
+	public function login_forms(): void
+	{
+		if ($this->external_challenge)
+		{
+			$this->template->set_filenames(['body' => '@alfredoramos_cloudflare/turnstile_external.html']);
+			if (!$this->request->is_set_post('login'))
 			{
-				return;
+				$this->template->assign_var('LOGIN_ERROR', '');
 			}
-
-			$captcha->init(CONFIRM_LOGIN);
-			$this->template->assign_vars(['CAPTCHA_TEMPLATE' => $captcha->get_template()]);
+			return;
 		}
-		catch(ServiceNotFoundException $ex) // Just in case, must not get here
+
+		if ($this->link_error)
+		{
+			$this->template->assign_var('LOGIN_ERROR', $this->link_error);
+			return;
+		}
+
+		if ((!$this->template->retrieve_var('S_INDEX') && !$this->template->retrieve_var('S_NO_READ_ACCESS'))
+			|| $this->template->retrieve_var('S_USER_LOGGED_IN') || $this->template->retrieve_var('S_IS_BOT'))
 		{
 			return;
+		}
+
+		$captcha = $this->login_captcha();
+		if ($captcha)
+		{
+			// Both prosilver inline forms include the redirect fields inside the form.
+			$this->template->set_filenames(['turnstile_login' => $captcha->get_template()]);
+			$this->template->append_var('S_LOGIN_REDIRECT', $this->template->assign_display('turnstile_login'));
 		}
 	}
 

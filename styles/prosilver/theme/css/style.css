@@ -21,3 +21,10 @@
 .section-app\/contactadmin #postform .turnstile-container .cf-turnstile {
 	margin: 0;
 }
+
+@media (max-width: 700px) {
+	#login .turnstile-container .cf-turnstile,
+	#postform .turnstile-container .cf-turnstile {
+		margin-left: 0;
+	}
+}

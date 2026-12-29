@@ -31,6 +31,7 @@ class ucp_test extends \phpbb_functional_test_case
 		$this->assertSame(1, $widget->count());
 		$this->assertSame('1x00000000000000000000AA', $widget->attr('data-sitekey'));
 		$this->assertSame(1, preg_match('#\A\dx[A-Za-z0-9_-]{22}\z#', $widget->attr('data-sitekey')));
+		$this->assertSame('always', $widget->attr('data-appearance'));
 
 		$script = $crawler->filterXPath('//script[contains(@src, "cloudflare.com")]');
 		$this->assertSame(1, $script->count());
@@ -39,6 +40,19 @@ class ucp_test extends \phpbb_functional_test_case
 		$noscript = $container->filter('noscript');
 		$this->assertSame(1, $noscript->count());
 		$this->assertSame($this->lang('TURNSTILE_NOSCRIPT'), $noscript->filter('div')->text());
+	}
+
+	public function test_quick_login_requires_a_token_and_offers_a_retry()
+	{
+		$crawler = self::request('GET', 'index.php');
+		$this->assertSame(1, $crawler->filter('.quick-login .cf-turnstile')->count());
+		$form = $crawler->selectButton('login')->form();
+		$form['username'] = 'admin';
+		$form['password'] = 'adminadmin';
+
+		$crawler = self::submit($form);
+		$this->assertStringContainsString($this->lang('TURNSTILE_INCORRECT'), $crawler->text());
+		$this->assertSame(1, $crawler->filter('form#login .cf-turnstile')->count());
 	}
 
 	public function test_register_captcha()

@@ -39,7 +39,9 @@ class listener implements EventSubscriberInterface
 		return [
 			'core.session_ip_after' => 'restore_original_ip',
 			'core.adm_page_header_after' => 'acp_global_template_variables',
-			'core.login_box_before' => 'login_captcha'
+			'core.login_box_before' => 'login_captcha',
+			'core.page_footer' => 'login_forms',
+			'kernel.controller' => 'account_link'
 		];
 	}
 
@@ -76,6 +78,24 @@ class listener implements EventSubscriberInterface
 			return;
 		}
 
-		$this->helper->setup_login_captcha();
+		// phpBB skips authentication when this event supplies an error.
+		$error = $this->helper->setup_login_captcha();
+		if ($error && empty($event['err']))
+		{
+			$event['err'] = $error;
+		}
+	}
+
+	public function account_link($event): void
+	{
+		if ($event->getRequest()->attributes->get('_route') === 'phpbb_ucp_oauth_link_account_controller')
+		{
+			$this->helper->account_link();
+		}
+	}
+
+	public function login_forms(): void
+	{
+		$this->helper->login_forms();
 	}
 }
