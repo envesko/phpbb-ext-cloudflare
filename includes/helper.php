@@ -24,6 +24,7 @@ class helper
 {
 	use http_trait;
 
+	private ?string $legacy_oauth_error = null;
 	private string $link_error = '';
 	private oauth_confirmation $oauth_confirmation;
 
@@ -269,18 +270,34 @@ class helper
 		}
 
 		$external = $this->request->variable('login', '') === 'external';
-		// The callback must consume a verified start before phpBB contacts the provider.
-		if ($external && $this->config['auth_method'] === 'oauth' && $captcha->has_callback_parameters())
+		if ($external && $this->config['auth_method'] === 'oauth')
 		{
 			$provider = $this->request->variable('oauth_service', '', false, request_interface::GET);
-			if ($this->request->server('REQUEST_METHOD') !== 'GET'
-				|| $this->request->is_set('username') || $this->request->is_set('password')
-				|| !$this->oauth_confirmation->consume($provider))
+			if ($captcha->has_callback_parameters())
 			{
-				return $this->language->lang('FORM_INVALID');
+				if ($this->request->server('REQUEST_METHOD') !== 'GET'
+					|| $this->request->is_set('username') || $this->request->is_set('password')
+					|| !$this->oauth_confirmation->consume($provider))
+				{
+					return $this->language->lang('FORM_INVALID');
+				}
+
+				return '';
 			}
 
-			return '';
+			// Through 3.3.16, phpBB starts OAuth in login_box() on the same URL.
+			if ($provider !== '')
+			{
+				$this->legacy_oauth_error = $this->verify_oauth_start($captcha, $provider);
+				if ($this->legacy_oauth_error === null)
+				{
+					return '';
+				}
+
+				$this->template->assign_var('CAPTCHA_TEMPLATE', $captcha->get_template());
+				// login_box() requires a nonempty error to pause authentication even on GET.
+				return $this->legacy_oauth_error ?: $this->language->lang('FORM_INVALID');
+			}
 		}
 
 		$this->template->assign_var('CAPTCHA_TEMPLATE', $captcha->get_template());
@@ -300,14 +317,10 @@ class helper
 			return false;
 		}
 
-		$error = $this->request->is_set_post('login') ? $captcha->validate() : '';
-		if ($error === false)
+		$error = $this->verify_oauth_start($captcha, $provider);
+		if ($error === null)
 		{
-			if ($this->oauth_confirmation->record($provider))
-			{
-				return false;
-			}
-			$error = $this->language->lang('FORM_INVALID');
+			return false;
 		}
 
 		$this->template->assign_vars([
@@ -315,6 +328,23 @@ class helper
 			'LOGIN_ERROR' => $error,
 		]);
 		return true;
+	}
+
+	// Null allows the redirect. An empty string displays the initial challenge.
+	private function verify_oauth_start(turnstile $captcha, string $provider): ?string
+	{
+		if (!$this->request->is_set_post('login'))
+		{
+			return '';
+		}
+
+		$error = $captcha->validate();
+		if ($error !== false)
+		{
+			return $error;
+		}
+
+		return $this->oauth_confirmation->record($provider) ? null : $this->language->lang('FORM_INVALID');
 	}
 
 	public function account_link(): void
@@ -329,6 +359,14 @@ class helper
 
 	public function login_forms(): void
 	{
+		if ($this->legacy_oauth_error !== null)
+		{
+			// The normal password form drops oauth_service from the POST URL.
+			$this->template->set_filenames(['body' => '@alfredoramos_cloudflare/turnstile_external.html']);
+			$this->template->assign_var('LOGIN_ERROR', $this->legacy_oauth_error);
+			return;
+		}
+
 		if ($this->link_error)
 		{
 			$this->template->assign_var('LOGIN_ERROR', $this->link_error);
