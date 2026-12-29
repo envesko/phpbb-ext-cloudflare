@@ -62,7 +62,10 @@ class ucp_test extends \phpbb_functional_test_case
 		$this->update_config(['auth_method' => 'oauth']);
 		try
 		{
-			$start = self::request('GET', 'app.php/user/oauth/login/stagefixture');
+			$start_path = method_exists(\phpbb\ucp\controller\oauth::class, 'login')
+				? 'app.php/user/oauth/login/stagefixture'
+				: 'ucp.php?mode=login&login=external&oauth_service=stagefixture';
+			$start = self::request('GET', $start_path);
 			$this->assertSame(1, $start->filter('form#login .cf-turnstile')->count());
 
 			// Showing the form alone does not authorise a callback.
