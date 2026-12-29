@@ -471,7 +471,11 @@ class turnstile extends captcha_abstract
 					return false;
 				}
 
-				return $this->language->lang('TURNSTILE_INCORRECT');
+				// Retry only a transient provider failure, never an invalid or spent token.
+				if (($data['error-codes'] ?? []) !== ['internal-error'])
+				{
+					return $this->language->lang('TURNSTILE_INCORRECT');
+				}
 			}
 			catch (\JsonException $ex)
 			{
@@ -480,16 +484,16 @@ class turnstile extends captcha_abstract
 			}
 			catch (GuzzleException $ex)
 			{
-				if ($attempt === ($max_attempts - 1))
-				{
-					error_log('[phpBB Cloudflare] Turnstile verification request failed.');
-					return $this->language->lang('TURNSTILE_REQUEST_ERROR');
-				}
+				// Transport failures share the same retry budget as internal errors.
+			}
 
+			if ($attempt < $max_attempts - 1)
+			{
 				$this->helper->backoff_delay($attempt);
 			}
 		}
 
+		error_log('[phpBB Cloudflare] Turnstile verification request failed.');
 		return $this->language->lang('TURNSTILE_REQUEST_ERROR');
 	}
 

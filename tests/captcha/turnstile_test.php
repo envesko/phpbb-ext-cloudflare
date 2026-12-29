@@ -172,6 +172,40 @@ class turnstile_test extends \phpbb_test_case
 		$this->assertCount(0, $this->requests);
 	}
 
+	public function test_siteverify_internal_error_can_recover_with_the_same_idempotency_key()
+	{
+		$this->input = ['cf-turnstile-response' => 'retry-token'];
+		$this->helper->expects($this->once())->method('backoff_delay')->with(0);
+		$plugin = $this->plugin([
+			new Response(200, [], '{"success":false,"error-codes":["internal-error"]}'),
+			new Response(200, [], '{"success":true}')
+		]);
+
+		$this->assertFalse($plugin->validate());
+		$this->assertCount(2, $this->requests);
+		foreach ($this->requests as $request)
+		{
+			parse_str((string) $request['request']->getBody(), $payload);
+			$this->assertSame('turnstile-test-idempotency-key', $payload['idempotency_key']);
+		}
+	}
+
+	public function test_persistent_siteverify_internal_error_fails_closed()
+	{
+		$this->input = ['cf-turnstile-response' => 'retry-token'];
+		$this->helper->expects($this->exactly(2))->method('backoff_delay');
+		$error = '{"success":false,"error-codes":["internal-error"]}';
+		$plugin = $this->plugin([
+			new Response(200, [], $error),
+			new Response(200, [], $error),
+			new Response(200, [], $error)
+		]);
+
+		$this->assertSame('TURNSTILE_REQUEST_ERROR', $plugin->validate());
+		$this->assertFalse($plugin->is_solved());
+		$this->assertCount(3, $this->requests);
+	}
+
 	public function test_rejected_token_is_not_retried()
 	{
 		$this->input = ['cf-turnstile-response' => 'rejected'];
